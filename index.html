@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>修正コメント v3 — HTML+PDFレビューツール</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@400;600;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Shippori+Mincho:wght@600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  :root {
+    --cream: #FFF9F0;
+    --cyan: #00A3C4;
+    --cyan-deep: #006E85;
+    --orange: #FF7A00;
+    --navy: #1a2a44;
+    --ink: #191919;
+    --gray: #667085;
+    --mist: #E8F4F8;
+    --pale-green: #E8F8F0;
+    --line: #e5dccc;
+    --pale-orange: #FFF0E0;
+    --pale-cyan: #D7EEF4;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Zen Kaku Gothic New', sans-serif;
+    background: var(--cream); color: var(--ink);
+    height: 100vh; overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+
+  /* HEADER */
+  header {
+    flex: none; height: 64px;
+    background: var(--navy); color: #fff;
+    display: flex; align-items: center; gap: 14px;
+    padding: 0 22px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+  }
+  .logo {
+    font-family: 'Shippori Mincho', serif; font-weight: 700;
+    font-size: 18px;
+  }
+  .logo .em { color: var(--orange); }
+  .logo .sub {
+    font-family: 'Josefin Sans'; font-size: 10px;
+    letter-spacing: 0.3em; opacity: 0.7;
+    margin-left: 8px;
+  }
+  header select, header input[type="number"] {
+    padding: 6px 10px; border-radius: 6px;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.1); color: #fff;
+    font-size: 14px;
+  }
+  header select { min-width: 260px; }
+  header select option { color: var(--ink); }
+  header input[type="number"] { width: 60px; text-align: center; }
+  header button {
+    background: var(--cyan); color: #fff;
+    border: none; padding: 7px 14px; border-radius: 6px;
+    font-weight: 700; font-size: 13px; cursor: pointer;
+    transition: transform 0.15s, background 0.15s;
+  }
+  header button:hover { transform: translateY(-1px); background: var(--cyan-deep); }
+  header button.secondary { background: rgba(255,255,255,0.15); }
+  header button.secondary:hover { background: rgba(255,255,255,0.25); }
+  header button.danger { background: rgba(255,255,255,0.1); }
+  header button.danger:hover { background: #C9302E; }
+  header .spacer { flex: 1; }
+  header .page-info {
+    font-family: 'Josefin Sans'; font-weight: 700; font-size: 14px;
+    letter-spacing: 0.05em;
+  }
+  header label.file-pick {
+    background: var(--orange); color: #fff;
+    padding: 7px 14px; border-radius: 6px;
+    font-weight: 700; font-size: 13px; cursor: pointer;
+    transition: transform 0.15s;
+  }
+  header label.file-pick:hover { transform: translateY(-1px); }
+  header label.file-pick input { display: none; }
+
+  /* MAIN */
+  main {
+    flex: 1; display: grid;
+    grid-template-columns: 1fr 380px;
+    overflow: hidden;
+  }
+  .slide-pane {
+    background: #2c3e50; position: relative;
+    overflow: hidden;
+  }
+  .slide-pane iframe {
+    width: 100%; height: 100%;
+    border: none; background: #fff;
+  }
+  .slide-pane .loader {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(44,62,80,0.95); color: #fff;
+    font-size: 16px; z-index: 5;
+    transition: opacity 0.3s;
+    gap: 16px;
+    text-align: center; padding: 40px;
+  }
+  .slide-pane .loader.hide { opacity: 0; pointer-events: none; }
+  .slide-pane .loader .spinner {
+    width: 50px; height: 50px;
+    border: 4px solid rgba(255,255,255,0.2);
+    border-top-color: var(--cyan);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .empty-state {
+    color: rgba(255,255,255,0.85);
+    line-height: 1.7;
+    max-width: 540px;
+  }
+  .empty-state h2 {
+    font-family: 'Shippori Mincho', serif;
+    font-size: 24px; margin-bottom: 14px;
+    color: #fff;
+  }
+  .empty-state p { font-size: 14px; }
+  .empty-state .em { color: var(--orange); font-weight: 700; }
+  .empty-state ol {
+    text-align: left; margin: 16px auto 0;
+    display: inline-block;
+    font-size: 13px;
+    list-style-position: inside;
+  }
+  .empty-state ol li { margin-bottom: 6px; }
+  .empty-state .badge {
+    display: inline-block;
+    background: var(--cyan); color: #fff;
+    font-family: 'Josefin Sans'; font-weight: 700;
+    font-size: 11px; padding: 2px 8px;
+    border-radius: 10px; margin: 0 4px;
+    letter-spacing: 0.05em;
+  }
+  .empty-state .badge.pdf { background: #C9302E; }
+  .empty-state .restore-list {
+    margin-top: 20px;
+    background: rgba(255,255,255,0.1);
+    padding: 14px 18px;
+    border-radius: 8px;
+    font-size: 13px;
+    text-align: left;
+  }
+  .empty-state .restore-list h3 {
+    font-size: 13px; margin-bottom: 8px;
+    color: var(--orange);
+    font-family: 'Josefin Sans'; letter-spacing: 0.05em;
+  }
+  .empty-state .restore-list .item {
+    padding: 4px 0; border-bottom: 1px dotted rgba(255,255,255,0.15);
+  }
+  .empty-state .restore-list .item:last-child { border-bottom: none; }
+
+  /* COMMENT PANE */
+  .comment-pane {
+    background: #fff;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    border-left: 1px solid var(--line);
+  }
+  .current-comment {
+    flex: none; padding: 20px;
+    border-bottom: 1px solid var(--line);
+    background: var(--cream);
+  }
+  .current-comment h3 {
+    font-family: 'Shippori Mincho', serif;
+    font-size: 18px; color: var(--navy);
+    margin-bottom: 10px;
+  }
+  .current-comment h3 .page-badge {
+    background: var(--orange); color: #fff;
+    padding: 3px 10px; border-radius: 4px;
+    font-size: 14px; font-family: 'Josefin Sans'; font-weight: 700;
+    margin-right: 8px;
+  }
+  .current-comment textarea {
+    width: 100%; height: 160px;
+    padding: 12px; border-radius: 8px;
+    border: 2px solid var(--mist);
+    font-family: inherit; font-size: 14px;
+    line-height: 1.6; resize: vertical;
+    outline: none; transition: border-color 0.2s;
+  }
+  .current-comment textarea:focus { border-color: var(--cyan); }
+  .save-status {
+    font-size: 11px; color: var(--gray);
+    margin-top: 6px; text-align: right;
+    font-family: 'Josefin Sans'; letter-spacing: 0.05em;
+  }
+  .save-status.saved { color: #1B9C5A; }
+
+  /* COMMENT LIST */
+  .comment-list-wrap {
+    flex: 1; overflow-y: auto;
+    padding: 16px 20px;
+  }
+  .comment-list-wrap h4 {
+    font-family: 'Shippori Mincho', serif;
+    font-size: 14px; color: var(--ink);
+    margin-bottom: 12px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .comment-list-wrap h4 .badge {
+    background: var(--cyan); color: #fff;
+    font-family: 'Josefin Sans'; font-size: 11px;
+    padding: 2px 8px; border-radius: 10px;
+  }
+  .comment-item {
+    padding: 8px 12px; margin-bottom: 8px;
+    background: var(--pale-orange);
+    border-left: 3px solid var(--orange);
+    border-radius: 4px;
+    cursor: pointer;
+    transition: transform 0.15s, background 0.15s;
+  }
+  .comment-item:hover {
+    background: #FFE4C4;
+    transform: translateX(2px);
+  }
+  .comment-item.current {
+    background: var(--orange); color: #fff;
+    border-color: var(--cyan-deep);
+  }
+  .comment-item .page-label {
+    font-family: 'Josefin Sans'; font-weight: 700;
+    font-size: 11px; letter-spacing: 0.1em;
+    margin-bottom: 4px; opacity: 0.85;
+  }
+  .comment-item .preview {
+    font-size: 13px; line-height: 1.5;
+    overflow: hidden; text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+  }
+
+  /* PAGE THUMBNAIL STRIP */
+  .page-strip {
+    flex: none;
+    padding: 12px 14px;
+    border-top: 1px solid var(--line);
+    background: #f8f6f0;
+    overflow-x: auto; white-space: nowrap;
+    display: flex; gap: 4px;
+  }
+  .page-dot {
+    flex: none;
+    min-width: 28px; height: 28px;
+    border-radius: 4px;
+    background: #fff; border: 1.5px solid var(--line);
+    font-family: 'Josefin Sans'; font-weight: 700;
+    font-size: 11px; color: var(--gray);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .page-dot:hover { border-color: var(--cyan); }
+  .page-dot.commented {
+    background: var(--pale-orange);
+    border-color: var(--orange); color: var(--orange);
+  }
+  .page-dot.current {
+    background: var(--orange); color: #fff;
+    border-color: var(--cyan-deep);
+    transform: scale(1.15);
+  }
+
+  /* FILE TYPE BADGE in select option */
+  .file-type-tag {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-size: 10px;
+    font-family: 'Josefin Sans'; font-weight: 700;
+    margin-right: 6px;
+    letter-spacing: 0.05em;
+  }
+  .file-type-tag.html { background: var(--cyan); color: #fff; }
+  .file-type-tag.pdf { background: #C9302E; color: #fff; }
+
+  /* TOAST */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--navy); color: #fff;
+    padding: 12px 20px; border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+    font-size: 14px;
+    transform: translateY(20px); opacity: 0;
+    transition: all 0.3s;
+    z-index: 100;
+  }
+  .toast.show { transform: translateY(0); opacity: 1; }
+  .toast.success { background: #1B9C5A; }
+  .toast.error { background: #C9302E; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    修正<span class="em">コメント</span><span class="sub">v3 · HTML + PDF</span>
+  </div>
+  <label class="file-pick">
+    📂 ファイルを追加
+    <input type="file" id="filePicker" accept=".pdf,.html,.htm,application/pdf,text/html" multiple>
+  </label>
+  <select id="fileSelect">
+    <option value="">— ファイルを選択 —</option>
+  </select>
+  <div class="spacer"></div>
+  <button class="secondary" id="prevBtn" title="前のページ (←)">←</button>
+  <span class="page-info">
+    P<input type="number" id="pageInput" value="1" min="1" max="1">/<span id="totalPages">-</span>
+  </span>
+  <button class="secondary" id="nextBtn" title="次のページ (→)">→</button>
+  <button id="exportBtn">📋 エクスポート</button>
+  <button class="danger" id="clearBtn">🗑️ クリア</button>
+</header>
+
+<main>
+  <div class="slide-pane">
+    <div class="loader" id="loader">
+      <div class="empty-state">
+        <h2>HTMLもPDFも、ページごとにコメント</h2>
+        <p>ヘッダー左の <span class="em">「📂 ファイルを追加」</span> から
+          <span class="badge html">HTML</span> または <span class="badge pdf">PDF</span> を選んでくだされ</p>
+        <ol>
+          <li><b>HTML</b>: <code>id="p1", "p2"...</code> のアンカーを自動検出してページ分割</li>
+          <li><b>PDF</b>: ページ数はPDF.jsで自動取得（Chrome/Edge推奨）</li>
+          <li>複数ファイルOK・セレクトボックスで切替</li>
+          <li>コメントはブラウザに自動保存（ファイル再選択で復活）</li>
+        </ol>
+        <div id="restoreList" class="restore-list" style="display:none;"></div>
+      </div>
+    </div>
+    <iframe id="slideFrame" src="about:blank"></iframe>
+  </div>
+
+  <aside class="comment-pane">
+    <div class="current-comment">
+      <h3><span class="page-badge">P<span id="cpNum">-</span></span>のコメント</h3>
+      <textarea id="commentInput" placeholder="このページへの修正指示・気づきをご記入くだされ&#10;例:&#10;・この章の表現を柔らかく&#10;・グラフの軸単位が間違ってる&#10;・写真をもう少し大きく"></textarea>
+      <div class="save-status" id="saveStatus">自動保存（localStorage）</div>
+    </div>
+    <div class="comment-list-wrap">
+      <h4>📝 全コメント <span class="badge" id="commentCount">0</span></h4>
+      <div id="commentList"></div>
+    </div>
+    <div class="page-strip" id="pageStrip"></div>
+  </aside>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ============= PDF.js セットアップ =============
+if (window['pdfjsLib']) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
+
+// ============= 状態 =============
+// files: { [fileName]: { url: blobUrl, pages: number, type: 'pdf'|'html' } }
+let files = {};
+let currentFile = '';
+let currentPage = 1;
+let totalPages = 1;
+let saveTimer = null;
+
+// localStorage key prefix
+const LS_PREFIX = 'review_';
+
+// ============= 初期化 =============
+function init() {
+  document.getElementById('filePicker').addEventListener('change', handleFilePick);
+
+  document.getElementById('fileSelect').addEventListener('change', (e) => {
+    if (e.target.value) switchFile(e.target.value);
+  });
+
+  document.getElementById('prevBtn').addEventListener('click', () => gotoPage(currentPage - 1));
+  document.getElementById('nextBtn').addEventListener('click', () => gotoPage(currentPage + 1));
+  document.getElementById('pageInput').addEventListener('change', (e) => gotoPage(parseInt(e.target.value, 10)));
+
+  document.addEventListener('keydown', (e) => {
+    if (document.activeElement.tagName === 'TEXTAREA' || document.activeElement.tagName === 'INPUT') return;
+    if (e.key === 'ArrowLeft') gotoPage(currentPage - 1);
+    if (e.key === 'ArrowRight') gotoPage(currentPage + 1);
+  });
+
+  const ta = document.getElementById('commentInput');
+  ta.addEventListener('input', () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveCurrentComment, 400);
+  });
+
+  document.getElementById('exportBtn').addEventListener('click', exportComments);
+  document.getElementById('clearBtn').addEventListener('click', clearCurrentFile);
+
+  // postMessage（HTML側からのスクロール通知に対応）
+  window.addEventListener('message', (e) => {
+    if (!e.data || e.data.type !== 'bg_page_change') return;
+    const newPage = e.data.page;
+    if (newPage === currentPage || newPage < 1 || newPage > totalPages) return;
+    currentPage = newPage;
+    document.getElementById('pageInput').value = newPage;
+    document.getElementById('cpNum').textContent = newPage;
+    loadComment();
+    renderCommentList();
+    renderPageStrip();
+    localStorage.setItem(`${LS_PREFIX}${currentFile}_lastpage`, newPage);
+  });
+
+  // 過去のコメント一覧をエンプティ画面に表示
+  showRestoreHint();
+}
+
+// ============= ファイル種別判定 =============
+function detectType(file) {
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) return 'pdf';
+  if (file.type === 'text/html' || /\.html?$/i.test(file.name)) return 'html';
+  return null;
+}
+
+// ============= ファイル選択時の処理 =============
+async function handleFilePick(e) {
+  const picked = Array.from(e.target.files);
+  if (picked.length === 0) return;
+
+  showToast(`📂 ${picked.length}件を読み込み中...`, 'normal');
+
+  let okCount = 0;
+  for (const file of picked) {
+    const type = detectType(file);
+    if (!type) {
+      showToast(`❌ ${file.name} は対応外（HTML/PDFのみ）`, 'error');
+      continue;
+    }
+    try {
+      if (type === 'pdf') {
+        await loadPdfFile(file);
+      } else {
+        await loadHtmlFile(file);
+      }
+      addToSelect(file.name, type);
+      okCount++;
+    } catch (err) {
+      console.error(err);
+      showToast(`❌ ${file.name}: ${err.message}`, 'error');
+    }
+  }
+
+  // 最初のファイルを自動で開く
+  const names = Object.keys(files);
+  if (names.length > 0 && !currentFile) {
+    document.getElementById('fileSelect').value = names[0];
+    switchFile(names[0]);
+  }
+  if (okCount > 0) showToast(`✅ ${okCount}件をロード`, 'success');
+  e.target.value = '';
+}
+
+// ============= PDF ロード =============
+async function loadPdfFile(file) {
+  const url = URL.createObjectURL(file);
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  files[file.name] = {
+    url: url,
+    pages: pdf.numPages,
+    type: 'pdf',
+  };
+}
+
+// ============= HTML ロード（ページ数自動検出） =============
+async function loadHtmlFile(file) {
+  const url = URL.createObjectURL(file);
+  const text = await file.text();
+  const doc = new DOMParser().parseFromString(text, 'text/html');
+  // id="p1", "p2"... を探す
+  const allIds = Array.from(doc.querySelectorAll('[id]')).map(el => el.id);
+  const pageIds = allIds.filter(id => /^p\d+$/i.test(id));
+  let pages = 1;
+  if (pageIds.length > 0) {
+    const nums = pageIds.map(id => parseInt(id.replace(/^p/i, ''), 10));
+    pages = Math.max(...nums);
+  } else {
+    // フォールバック: .page クラスを数える / 無ければユーザーに聞く
+    const pageClass = doc.querySelectorAll('.page, .slide, section[id], .page-break').length;
+    if (pageClass > 0) {
+      pages = pageClass;
+    } else {
+      const userInput = prompt(`${file.name} のページ数を入力してくだされ\n(id="p1..pN" のアンカーが見つかりませなんだ)`, '10');
+      pages = parseInt(userInput, 10) || 1;
+    }
+  }
+  files[file.name] = {
+    url: url,
+    pages: pages,
+    type: 'html',
+  };
+}
+
+// ============= セレクトボックスに追加 =============
+function addToSelect(name, type) {
+  const sel = document.getElementById('fileSelect');
+  for (const opt of sel.options) {
+    if (opt.value === name) return;
+  }
+  const opt = document.createElement('option');
+  opt.value = name;
+  opt.textContent = `[${type.toUpperCase()}] ${name}`;
+  sel.appendChild(opt);
+}
+
+// ============= ファイル切替 =============
+function switchFile(name) {
+  if (!files[name]) return;
+  currentFile = name;
+  totalPages = files[name].pages;
+  document.getElementById('totalPages').textContent = totalPages;
+  document.getElementById('pageInput').max = totalPages;
+
+  const lastPage = parseInt(localStorage.getItem(`${LS_PREFIX}${name}_lastpage`), 10);
+  currentPage = (lastPage && lastPage >= 1 && lastPage <= totalPages) ? lastPage : 1;
+
+  const iframe = document.getElementById('slideFrame');
+  iframe.src = buildIframeSrc(name, currentPage);
+
+  document.getElementById('pageInput').value = currentPage;
+  document.getElementById('cpNum').textContent = currentPage;
+  document.getElementById('loader').classList.add('hide');
+
+  loadComment();
+  renderCommentList();
+  renderPageStrip();
+}
+
+// ============= iframeのsrcを組み立てる（PDF/HTMLで異なる） =============
+function buildIframeSrc(name, page) {
+  const f = files[name];
+  if (f.type === 'pdf') {
+    return f.url + '#page=' + page + '&zoom=page-fit';
+  } else {
+    // HTML
+    return f.url + '#p' + page;
+  }
+}
+
+// ============= ページ遷移 =============
+function gotoPage(n) {
+  if (!currentFile) return;
+  if (n < 1) n = 1;
+  if (n > totalPages) n = totalPages;
+  currentPage = n;
+  document.getElementById('pageInput').value = n;
+  document.getElementById('cpNum').textContent = n;
+
+  const f = files[currentFile];
+  const iframe = document.getElementById('slideFrame');
+
+  if (f.type === 'pdf') {
+    // PDFはハッシュ更新だけだとジャンプしないので src 再設定
+    iframe.src = buildIframeSrc(currentFile, n);
+  } else {
+    // HTMLは hash 直接代入でジャンプ（リロード不要）
+    try {
+      iframe.contentWindow.location.hash = 'p' + n;
+    } catch (e) {
+      iframe.src = buildIframeSrc(currentFile, n);
+    }
+  }
+
+  loadComment();
+  localStorage.setItem(`${LS_PREFIX}${currentFile}_lastpage`, n);
+  renderPageStrip();
+}
+
+// ============= コメント保存・読み込み =============
+function commentKey() {
+  return `${LS_PREFIX}${currentFile}`;
+}
+function getCommentMap() {
+  if (!currentFile) return {};
+  const raw = localStorage.getItem(commentKey());
+  if (!raw) return {};
+  try { return JSON.parse(raw); } catch (e) { return {}; }
+}
+function setCommentMap(map) {
+  localStorage.setItem(commentKey(), JSON.stringify(map));
+}
+function loadComment() {
+  const map = getCommentMap();
+  document.getElementById('commentInput').value = map[currentPage] || '';
+  document.getElementById('saveStatus').textContent = '自動保存（localStorage）';
+  document.getElementById('saveStatus').classList.remove('saved');
+}
+function saveCurrentComment() {
+  if (!currentFile) return;
+  const text = document.getElementById('commentInput').value.trim();
+  const map = getCommentMap();
+  if (text) {
+    map[currentPage] = text;
+  } else {
+    delete map[currentPage];
+  }
+  setCommentMap(map);
+  const status = document.getElementById('saveStatus');
+  status.textContent = '✅ 保存しました';
+  status.classList.add('saved');
+  renderCommentList();
+  renderPageStrip();
+}
+
+// ============= コメント一覧 =============
+function renderCommentList() {
+  const map = getCommentMap();
+  const pageNums = Object.keys(map).map(n => parseInt(n, 10)).sort((a, b) => a - b);
+  document.getElementById('commentCount').textContent = pageNums.length;
+
+  const list = document.getElementById('commentList');
+  if (pageNums.length === 0) {
+    list.innerHTML = '<div style="color:var(--gray);font-size:13px;text-align:center;padding:20px">まだコメントがありません</div>';
+    return;
+  }
+  list.innerHTML = pageNums.map(n => {
+    const text = map[n];
+    const isCurrent = n === currentPage;
+    return `
+      <div class="comment-item ${isCurrent ? 'current' : ''}" onclick="gotoPage(${n})">
+        <div class="page-label">P${n}</div>
+        <div class="preview">${escapeHtml(text)}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ============= ページストリップ =============
+function renderPageStrip() {
+  const strip = document.getElementById('pageStrip');
+  if (!currentFile) { strip.innerHTML = ''; return; }
+  const map = getCommentMap();
+  let html = '';
+  for (let i = 1; i <= totalPages; i++) {
+    const cls = ['page-dot'];
+    if (map[i]) cls.push('commented');
+    if (i === currentPage) cls.push('current');
+    html += `<span class="${cls.join(' ')}" onclick="gotoPage(${i})">${i}</span>`;
+  }
+  strip.innerHTML = html;
+  setTimeout(() => {
+    const cur = strip.querySelector('.page-dot.current');
+    if (cur) cur.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, 50);
+}
+
+// ============= エクスポート =============
+function exportComments() {
+  if (!currentFile) {
+    showToast('ファイルを先に選択してくだされ', 'normal');
+    return;
+  }
+  const map = getCommentMap();
+  const pageNums = Object.keys(map).map(n => parseInt(n, 10)).sort((a, b) => a - b);
+  if (pageNums.length === 0) {
+    showToast('エクスポートするコメントがありませぬ', 'normal');
+    return;
+  }
+  const name = currentFile.replace(/\.(pdf|html?)$/i, '');
+  const date = new Date().toISOString().slice(0, 10);
+  let md = `# ${name} 修正コメント (${date})\n\n`;
+  md += `**コメント件数: ${pageNums.length}件 / 全${totalPages}ページ**\n\n---\n\n`;
+  pageNums.forEach(n => {
+    md += `## P${n}\n\n${map[n]}\n\n`;
+  });
+  navigator.clipboard.writeText(md).then(() => {
+    showToast(`📋 ${pageNums.length}件のコメントをクリップボードにコピー！`, 'success');
+  }).catch(err => {
+    const blob = new Blob([md], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `修正コメント_${name}_${date}.md`;
+    a.click();
+    showToast('💾 修正コメント.md をダウンロード', 'success');
+  });
+}
+
+// ============= クリア =============
+function clearCurrentFile() {
+  if (!currentFile) return;
+  const map = getCommentMap();
+  const count = Object.keys(map).length;
+  if (count === 0) {
+    showToast('コメントはありませぬ', 'normal');
+    return;
+  }
+  if (!confirm(`${count}件のコメントを全削除しますぞ。よろしいか？`)) return;
+  localStorage.removeItem(commentKey());
+  loadComment();
+  renderCommentList();
+  renderPageStrip();
+  showToast('🗑️ コメントを全削除', 'success');
+}
+
+// ============= 過去のコメント復元ヒント =============
+function showRestoreHint() {
+  const saved = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key.startsWith(LS_PREFIX)) continue;
+    if (key.endsWith('_lastpage')) continue;
+    const name = key.replace(LS_PREFIX, '');
+    try {
+      const map = JSON.parse(localStorage.getItem(key));
+      const count = Object.keys(map).length;
+      if (count > 0) saved.push({ name, count });
+    } catch (e) {}
+  }
+  if (saved.length === 0) return;
+
+  const el = document.getElementById('restoreList');
+  el.style.display = 'block';
+  el.innerHTML = '<h3>💾 過去にコメントを残したファイル</h3>' +
+    saved.map(s => `<div class="item">${s.name} <span style="color:var(--orange)">(${s.count}件)</span></div>`).join('') +
+    '<div style="margin-top:10px;font-size:11px;opacity:0.7">同名ファイルを再選択するとコメントが復活しますぞ</div>';
+}
+
+// ============= ユーティリティ =============
+function escapeHtml(text) {
+  const d = document.createElement('div');
+  d.textContent = text;
+  return d.innerHTML;
+}
+function showToast(msg, type) {
+  const toast = document.getElementById('toast');
+  toast.textContent = msg;
+  toast.className = 'toast show ' + (type || 'normal');
+  setTimeout(() => toast.classList.remove('show'), 2500);
+}
+
+init();
+</script>
+</body>
+</html>

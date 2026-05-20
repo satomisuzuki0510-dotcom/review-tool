@@ -96,6 +96,41 @@
     width: 100%; height: 100%;
     border: none; background: #fff;
   }
+  .slide-pane .pdf-viewer {
+    position: absolute; inset: 0;
+    overflow-y: auto;
+    background: #2c3e50;
+    padding: 20px 0;
+    display: none;
+  }
+  .slide-pane .pdf-viewer.active { display: block; }
+  .slide-pane .pdf-page-wrapper {
+    margin: 0 auto 16px;
+    background: #fff;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+    position: relative;
+    max-width: 95%;
+  }
+  .slide-pane .pdf-page-wrapper canvas {
+    display: block;
+    width: 100%; height: auto;
+  }
+  .slide-pane .pdf-page-wrapper .pdf-placeholder {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--gray); font-size: 14px;
+    font-family: 'Josefin Sans'; letter-spacing: 0.1em;
+    background: #f5f0e6;
+  }
+  .slide-pane .pdf-page-wrapper .pdf-page-num {
+    position: absolute; top: 6px; left: 10px;
+    background: rgba(0,0,0,0.5); color: #fff;
+    font-family: 'Josefin Sans'; font-weight: 700;
+    font-size: 11px; letter-spacing: 0.1em;
+    padding: 2px 8px; border-radius: 3px;
+    z-index: 2;
+    pointer-events: none;
+  }
   .slide-pane .loader {
     position: absolute; inset: 0;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -344,6 +379,7 @@
       </div>
     </div>
     <iframe id="slideFrame" src="about:blank"></iframe>
+    <div class="pdf-viewer" id="pdfViewer"></div>
   </div>
 
   <aside class="comment-pane">
@@ -478,6 +514,9 @@ async function loadPdfFile(file) {
     url: url,
     pages: pdf.numPages,
     type: 'pdf',
+    pdfDoc: pdf,
+    pageWrappers: null,  // setupPdfViewer時に作成
+    intersectionObserver: null,
   };
 }
 
@@ -523,7 +562,7 @@ function addToSelect(name, type) {
 }
 
 // ============= ファイル切替 =============
-function switchFile(name) {
+async function switchFile(name) {
   if (!files[name]) return;
   currentFile = name;
   totalPages = files[name].pages;
@@ -534,7 +573,20 @@ function switchFile(name) {
   currentPage = (lastPage && lastPage >= 1 && lastPage <= totalPages) ? lastPage : 1;
 
   const iframe = document.getElementById('slideFrame');
-  iframe.src = buildIframeSrc(name, currentPage);
+  const pdfViewer = document.getElementById('pdfViewer');
+  const f = files[name];
+
+  if (f.type === 'pdf') {
+    // PDF: 自前ビューワで表示
+    iframe.style.display = 'none';
+    pdfViewer.classList.add('active');
+    await setupPdfViewer(name);
+  } else {
+    // HTML: iframe で表示
+    pdfViewer.classList.remove('active');
+    iframe.style.display = 'block';
+    iframe.src = buildIframeSrc(name, currentPage);
+  }
 
   document.getElementById('pageInput').value = currentPage;
   document.getElementById('cpNum').textContent = currentPage;
@@ -545,14 +597,171 @@ function switchFile(name) {
   renderPageStrip();
 }
 
-// ============= iframeのsrcを組み立てる（PDF/HTMLで異なる） =============
+// ============= iframeのsrcを組み立てる（HTMLのみ） =============
 function buildIframeSrc(name, page) {
   const f = files[name];
-  if (f.type === 'pdf') {
-    return f.url + '#page=' + page + '&zoom=page-fit';
-  } else {
-    // HTML
-    return f.url + '#p' + page;
+  // HTMLのみ。PDFはpdfViewerで表示するのでここには来ない
+  return f.url + '#p' + page;
+}
+
+// ============= PDFビューワのセットアップ =============
+async function setupPdfViewer(name) {
+  const f = files[name];
+  const viewer = document.getElementById('pdfViewer');
+  // 前回のobserverを破棄
+  if (f.intersectionObserver) f.intersectionObserver.disconnect();
+
+  // 既に構築済みなら再利用
+  if (f.pageWrappers && viewer.firstChild && viewer.firstChild.dataset && viewer.firstChild.dataset.file === name) {
+    // 表示中のページにスクロール
+    requestAnimationFrame(() => {
+      f.pageWrappers[currentPage - 1].scrollIntoView({ block: 'start' });
+    });
+    attachScrollListener(viewer);
+    return;
+  }
+
+  // 一旦クリア
+  viewer.innerHTML = '';
+  viewer.dataset.file = name;
+
+  const scale = 1.5;
+  const pageWrappers = [];
+
+  // 全ページの viewport を取得して placeholder を並べる
+  // 並列取得でスピードアップ
+  const pagePromises = [];
+  for (let i = 1; i <= f.pdfDoc.numPages; i++) {
+    pagePromises.push(f.pdfDoc.getPage(i));
+  }
+  const pages = await Promise.all(pagePromises);
+
+  // viewerの利用可能幅から実scale計算
+  const containerWidth = viewer.clientWidth - 40;  // padding分
+
+  pages.forEach((page, idx) => {
+    const pageNum = idx + 1;
+    const baseViewport = page.getViewport({ scale: 1 });
+    // 横幅を viewer 幅に合わせる
+    const adjustedScale = Math.min(scale, containerWidth / baseViewport.width);
+    const viewport = page.getViewport({ scale: adjustedScale });
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'pdf-page-wrapper';
+    wrapper.dataset.page = pageNum;
+    wrapper.dataset.file = name;
+    wrapper.style.width = viewport.width + 'px';
+    wrapper.style.height = viewport.height + 'px';
+
+    const pageNumLabel = document.createElement('div');
+    pageNumLabel.className = 'pdf-page-num';
+    pageNumLabel.textContent = 'P' + pageNum;
+    wrapper.appendChild(pageNumLabel);
+
+    const placeholder = document.createElement('div');
+    placeholder.className = 'pdf-placeholder';
+    placeholder.textContent = 'LOADING P' + pageNum + '...';
+    wrapper.appendChild(placeholder);
+
+    wrapper.dataset.rendered = 'false';
+    wrapper._page = page;
+    wrapper._viewport = viewport;
+
+    viewer.appendChild(wrapper);
+    pageWrappers.push(wrapper);
+  });
+
+  f.pageWrappers = pageWrappers;
+
+  // IntersectionObserver: visible になったら描画
+  const obs = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting && entry.target.dataset.rendered === 'false') {
+        renderPdfPage(entry.target);
+      }
+    });
+  }, {
+    root: viewer,
+    rootMargin: '200px 0px',  // 上下200pxの近傍で先読み
+    threshold: 0,
+  });
+  pageWrappers.forEach(w => obs.observe(w));
+  f.intersectionObserver = obs;
+
+  // scrollイベントで「中央に最も近いページ」を currentPage に
+  attachScrollListener(viewer);
+
+  // 初期ページにスクロール（リフロー後に）
+  requestAnimationFrame(() => {
+    isProgrammaticScroll = true;
+    pageWrappers[currentPage - 1].scrollIntoView({ block: 'start' });
+    clearTimeout(programmaticScrollTimer);
+    programmaticScrollTimer = setTimeout(() => { isProgrammaticScroll = false; }, 500);
+  });
+}
+
+// PDF 1ページ描画
+async function renderPdfPage(wrapper) {
+  if (wrapper.dataset.rendered !== 'false') return;
+  wrapper.dataset.rendered = 'rendering';
+  const page = wrapper._page;
+  const viewport = wrapper._viewport;
+  const canvas = document.createElement('canvas');
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  const ctx = canvas.getContext('2d');
+  try {
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    // placeholderを削除してcanvasを入れる（page-num ラベルは残す）
+    const placeholder = wrapper.querySelector('.pdf-placeholder');
+    if (placeholder) placeholder.remove();
+    wrapper.appendChild(canvas);
+    wrapper.dataset.rendered = 'true';
+  } catch (e) {
+    console.error('PDF render error:', e);
+    wrapper.dataset.rendered = 'false';
+  }
+}
+
+// スクロール検知（ビューポート中央のページを currentPage に）
+let scrollAF = null;
+function attachScrollListener(viewer) {
+  // 既存リスナーを再アタッチするわけではないので、cloneして付け直す方式は使わずフラグで管理
+  viewer.onscroll = () => {
+    if (isProgrammaticScroll) return;
+    if (scrollAF) cancelAnimationFrame(scrollAF);
+    scrollAF = requestAnimationFrame(() => updateCurrentPageFromScroll(viewer));
+  };
+}
+
+function updateCurrentPageFromScroll(viewer) {
+  if (!currentFile || !files[currentFile] || files[currentFile].type !== 'pdf') return;
+  const wrappers = files[currentFile].pageWrappers;
+  if (!wrappers) return;
+
+  const viewerRect = viewer.getBoundingClientRect();
+  const targetY = viewerRect.top + viewerRect.height * 0.3;  // 上から30%地点を基準
+  let closestPage = 1;
+  let closestDist = Infinity;
+
+  for (const w of wrappers) {
+    const rect = w.getBoundingClientRect();
+    // ページの上端と基準点の距離
+    const dist = Math.abs(rect.top - targetY);
+    if (dist < closestDist) {
+      closestDist = dist;
+      closestPage = parseInt(w.dataset.page, 10);
+    }
+  }
+
+  if (closestPage !== currentPage) {
+    currentPage = closestPage;
+    document.getElementById('pageInput').value = closestPage;
+    document.getElementById('cpNum').textContent = closestPage;
+    loadComment();
+    renderCommentList();
+    renderPageStrip();
+    localStorage.setItem(`${LS_PREFIX}${currentFile}_lastpage`, closestPage);
   }
 }
 
@@ -566,13 +775,19 @@ function gotoPage(n) {
   document.getElementById('cpNum').textContent = n;
 
   const f = files[currentFile];
-  const iframe = document.getElementById('slideFrame');
 
   if (f.type === 'pdf') {
-    // PDFはハッシュ更新だけだとジャンプしないので src 再設定
-    iframe.src = buildIframeSrc(currentFile, n);
+    // PDF: 該当ページに scrollIntoView
+    const wrapper = f.pageWrappers && f.pageWrappers[n - 1];
+    if (wrapper) {
+      isProgrammaticScroll = true;
+      wrapper.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      clearTimeout(programmaticScrollTimer);
+      programmaticScrollTimer = setTimeout(() => { isProgrammaticScroll = false; }, 700);
+    }
   } else {
-    // HTMLは hash 直接代入でジャンプ（リロード不要）
+    // HTML: iframe の hash 直接代入でジャンプ
+    const iframe = document.getElementById('slideFrame');
     try {
       iframe.contentWindow.location.hash = 'p' + n;
     } catch (e) {
@@ -584,6 +799,10 @@ function gotoPage(n) {
   localStorage.setItem(`${LS_PREFIX}${currentFile}_lastpage`, n);
   renderPageStrip();
 }
+
+// プログラマティックスクロール中フラグ（gotoPage実行中はscroll検知を抑制）
+let isProgrammaticScroll = false;
+let programmaticScrollTimer = null;
 
 // ============= コメント保存・読み込み =============
 function commentKey() {

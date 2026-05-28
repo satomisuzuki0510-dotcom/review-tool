@@ -585,6 +585,7 @@ async function switchFile(name) {
     // HTML: iframe で表示
     pdfViewer.classList.remove('active');
     iframe.style.display = 'block';
+    iframe.onload = () => injectIframeScrollSync(iframe, name);
     iframe.src = buildIframeSrc(name, currentPage);
   }
 
@@ -602,6 +603,63 @@ function buildIframeSrc(name, page) {
   const f = files[name];
   // HTMLのみ。PDFはpdfViewerで表示するのでここには来ない
   return f.url + '#p' + page;
+}
+
+// ============= iframe内のスクロール → 現在ページ検出 =============
+// iframe内のHTMLが postMessage を送ってくれない場合でも、
+// 親側からスクロール監視を仕込んで id="p1..pN" の位置で現在ページを判定する
+function injectIframeScrollSync(iframe, name) {
+  try {
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    if (!doc || !win) return;
+
+    const total = (files[name] && files[name].pages) || 0;
+    const pageEls = [];
+    for (let i = 1; i <= total; i++) {
+      const el = doc.getElementById('p' + i);
+      if (el) pageEls.push({ num: i, el });
+    }
+    if (pageEls.length === 0) return;
+
+    let af = null;
+    let lastDetected = -1;
+
+    const detect = () => {
+      if (currentFile !== name) return;
+      const winH = win.innerHeight || doc.documentElement.clientHeight;
+      const targetY = winH * 0.3;
+      let closest = pageEls[0].num;
+      let closestDist = Infinity;
+      for (const { num, el } of pageEls) {
+        const rect = el.getBoundingClientRect();
+        const dist = Math.abs(rect.top - targetY);
+        if (dist < closestDist) {
+          closestDist = dist;
+          closest = num;
+        }
+      }
+      if (closest === lastDetected) return;
+      lastDetected = closest;
+      if (closest === currentPage) return;
+      currentPage = closest;
+      document.getElementById('pageInput').value = closest;
+      document.getElementById('cpNum').textContent = closest;
+      loadComment();
+      renderCommentList();
+      renderPageStrip();
+      localStorage.setItem(`${LS_PREFIX}${currentFile}_lastpage`, closest);
+    };
+
+    win.addEventListener('scroll', () => {
+      if (af) cancelAnimationFrame(af);
+      af = win.requestAnimationFrame(detect);
+    }, { passive: true });
+    win.addEventListener('hashchange', detect);
+    setTimeout(detect, 100);
+  } catch (e) {
+    console.warn('iframe scroll sync inject failed (cross-origin?):', e);
+  }
 }
 
 // ============= PDFビューワのセットアップ =============
@@ -797,6 +855,7 @@ function gotoPage(n) {
 
   loadComment();
   localStorage.setItem(`${LS_PREFIX}${currentFile}_lastpage`, n);
+  renderCommentList();
   renderPageStrip();
 }
 

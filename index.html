@@ -616,11 +616,29 @@ function injectIframeScrollSync(iframe, name) {
 
     const total = (files[name] && files[name].pages) || 0;
     const pageEls = [];
+    // (1) id="p1..pN" のアンカーを最優先
     for (let i = 1; i <= total; i++) {
       const el = doc.getElementById('p' + i);
       if (el) pageEls.push({ num: i, el });
     }
-    if (pageEls.length === 0) return;
+    // (2) フォールバック: .page / .slide / section[id] / .page-break を順に試す
+    if (pageEls.length === 0) {
+      const fallbackSelectors = ['.page', '.slide', 'section[id]', '.page-break'];
+      for (const sel of fallbackSelectors) {
+        const els = doc.querySelectorAll(sel);
+        if (els.length > 0) {
+          els.forEach((el, idx) => pageEls.push({ num: idx + 1, el }));
+          console.log(`[review-tool] iframe scroll sync: detected ${els.length} pages via "${sel}"`);
+          break;
+        }
+      }
+    } else {
+      console.log(`[review-tool] iframe scroll sync: detected ${pageEls.length} pages via id="pN"`);
+    }
+    if (pageEls.length === 0) {
+      console.warn('[review-tool] iframe scroll sync: no page elements found — scrolling will not sync the comment pane');
+      return;
+    }
 
     let af = null;
     let lastDetected = -1;
